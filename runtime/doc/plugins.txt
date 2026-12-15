@@ -50,8 +50,8 @@ Nvim opens a directory listing when you |:edit| a directory path, handled by
 the builtin "dir" plugin.  The listing is read-only, dir.lua does not provide
 actions which modify the filesystem.
 
-Local directory listings reload automatically when entries are added, renamed,
-or removed.
+When 'autoread' is enabled, local directory listings reload automatically
+when entries are added, renamed, or removed.
 
 Each "dir" buffer is initialized as follows:
 - Sets 'filetype' to "directory".

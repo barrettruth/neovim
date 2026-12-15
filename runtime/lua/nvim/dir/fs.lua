@@ -17,6 +17,11 @@ function M.normalize(path)
 end
 
 ---@param buf integer
+local function autoread(buf)
+  return vim.nonnil(vim.bo[buf].autoread, vim.go.autoread)
+end
+
+---@param buf integer
 local function stop_watcher(buf)
   local watcher = watchers[buf]
   if watcher then
@@ -50,6 +55,10 @@ api.nvim_create_autocmd('VimLeavePre', {
 ---@param buf integer
 ---@param path string
 local function watch_directory(buf, path)
+  if not autoread(buf) then
+    stop_watcher(buf)
+    return
+  end
   path = M.normalize(path)
   if watchers[buf] and watchers[buf].path == path then
     return
@@ -61,7 +70,7 @@ local function watch_directory(buf, path)
       return
     end
     local state = api.nvim_buf_is_loaded(buf) and vim.b[buf].nvim_dir
-    if not state or not state.provider or state.provider.list ~= M.list then
+    if not state or not state.provider or state.provider.list ~= M.list or not autoread(buf) then
       stop_watcher(buf)
       return
     end
@@ -81,6 +90,26 @@ local function watch_directory(buf, path)
     end,
   }
 end
+
+api.nvim_create_autocmd('OptionSet', {
+  group = group,
+  pattern = 'autoread',
+  callback = function()
+    local bufs = vim.v.option_type == 'global' and api.nvim_list_bufs()
+      or { api.nvim_get_current_buf() }
+    for _, buf in ipairs(bufs) do
+      local state = api.nvim_buf_is_loaded(buf) and vim.b[buf].nvim_dir
+      if state and state.provider and state.provider.list == M.list then
+        if not autoread(buf) then
+          stop_watcher(buf)
+        elseif not watchers[buf] then
+          -- Pick up changes made while the watcher was stopped.
+          require('nvim.dir')._reload(buf)
+        end
+      end
+    end
+  end,
+})
 
 ---@return boolean
 function M.is_navigating()
