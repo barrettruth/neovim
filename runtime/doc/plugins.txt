@@ -48,7 +48,8 @@ Builtin plugin: dir                                            *dir* *dir.lua*
 
 Nvim opens a directory listing when you |:edit| a directory path, handled by
 the builtin "dir" plugin.  The listing is read-only, dir.lua does not provide
-actions which modify the filesystem.
+actions which modify the filesystem. When 'autoread' is enabled, local
+directory listings refresh as entries are created, removed, or renamed.
 
 Each "dir" buffer is initialized as follows:
 - Sets 'filetype' to "directory".

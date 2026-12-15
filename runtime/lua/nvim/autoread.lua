@@ -8,7 +8,7 @@ local nvim_on = require('vim._core.util').nvim_on
 local M = {}
 
 local debounce_ms = 100
---- @type table<integer, { path: string, cancel: fun() }> bufnr -> watched file
+--- @type table<integer, { path: string, cancel: fun(), dir_stat?: uv.fs_stat.result }> bufnr -> watched path
 local watchers = {}
 --- @type table<integer, uv.uv_timer_t> bufnr -> debounce timer
 local timers = {}
@@ -74,26 +74,31 @@ local function buf_autoread(bufnr)
   return vim.go.autoread
 end
 
---- Returns true if the buffer should be watched.
+--- Return the path to watch and, for a local listing, its directory identity.
 --- @param bufnr integer
---- @return boolean
-local function should_watch(bufnr)
-  if not vim.api.nvim_buf_is_loaded(bufnr) then
-    return false
+--- @return string? path
+--- @return uv.fs_stat.result? dir_stat
+local function watch_target(bufnr)
+  if not vim.api.nvim_buf_is_loaded(bufnr) or not buf_autoread(bufnr) then
+    return
   end
-  -- Skip special buffers (terminal, help, quickfix, etc.)
-  if vim.bo[bufnr].buftype ~= '' then
-    return false
-  end
-  -- Must have a file name that exists on disk
   local name = vim.api.nvim_buf_get_name(bufnr)
-  if name == '' or not uv.fs_stat(name) then
-    return false
+  if name == '' then
+    return
   end
-  if not buf_autoread(bufnr) then
-    return false
+  local bt = vim.bo[bufnr].buftype
+  if bt == '' and uv.fs_stat(name) then
+    return name
+  elseif bt == 'nowrite' then
+    local state = vim.b[bufnr].nvim_dir
+    local fs = package.loaded['nvim.dir.fs']
+    if fs and state and state.provider and state.provider.list == fs.list then
+      local stat = uv.fs_stat(name)
+      if stat and stat.type == 'directory' then
+        return fs.normalize(name), stat
+      end
+    end
   end
-  return true
 end
 
 --- Stops and cleans up the watcher for a buffer.
@@ -117,17 +122,31 @@ end
 --- an existing one if the buffer should no longer be watched.
 --- @param bufnr integer
 local function ensure_watcher(bufnr)
+  local name, dir_stat = watch_target(bufnr)
+  local active = watchers[bufnr]
+  -- Rendering a listing fires both BufFilePost and DirReadPost.
+  if
+    dir_stat
+    and active
+    and active.path == name
+    and active.dir_stat
+    and active.dir_stat.dev == dir_stat.dev
+    and active.dir_stat.ino == dir_stat.ino
+  then
+    return
+  end
   stop_watcher(bufnr)
-
-  if not should_watch(bufnr) then
+  if not name then
     return
   end
 
-  local name = vim.api.nvim_buf_get_name(bufnr)
   local timer = assert(uv.new_timer())
   timers[bufnr] = timer
 
-  local cancel = watch.watch(name, {}, function(_, change_type)
+  local cancel = watch.watch(name, { plain = true }, function(path, change_type)
+    if dir_stat and path ~= name and vim.fs.dirname(path) ~= name then
+      return
+    end
     -- Set the 'busy' buffer option for the duration of the pending cycle. This is a small, "best
     -- effort" UX hint, not intended to be noticeable except when filewatcher activity is "noisy".
     set_pending(bufnr, true)
@@ -135,9 +154,18 @@ local function ensure_watcher(bufnr)
     -- event in a rapid series (e.g. truncate + write) triggers checktime.
     timer:start(debounce_ms, 0, function()
       vim.schedule(function()
+        if timers[bufnr] ~= timer or timer:is_active() then
+          return
+        end
         sync_busy(bufnr)
         if not vim.api.nvim_buf_is_loaded(bufnr) or not buf_autoread(bufnr) then
           set_pending(bufnr, false)
+          return
+        end
+
+        if dir_stat then
+          set_pending(bufnr, false)
+          require('nvim.dir')._reload(bufnr)
           return
         end
 
@@ -160,7 +188,7 @@ local function ensure_watcher(bufnr)
     end)
   end)
 
-  watchers[bufnr] = { path = name, cancel = cancel }
+  watchers[bufnr] = { path = name, cancel = cancel, dir_stat = dir_stat }
 end
 
 function M.enable()
@@ -168,6 +196,11 @@ function M.enable()
 
   -- (Re)start watcher when a file is loaded, written, or renamed.
   nvim_on({ 'BufReadPost', 'BufWritePost', 'BufFilePost' }, group, function(args)
+    ensure_watcher(args.buf)
+  end)
+
+  -- The provider is known once the directory has rendered.
+  nvim_on('User', group, { pattern = 'DirReadPost' }, function(args)
     ensure_watcher(args.buf)
   end)
 

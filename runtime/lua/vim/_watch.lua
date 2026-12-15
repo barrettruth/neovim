@@ -40,6 +40,7 @@ M.FileChangeType = {
 --- @alias vim._watch.Callback fun(path: string, change_type: vim._watch.FileChangeType)
 
 --- @class vim._watch.watch.Opts : vim._watch.Opts
+--- @field plain? boolean Treat watch roots as literal paths. See |vim.fs.normalize()|.
 --- @field uvflags? uv.fs_event_start.flags See |uv.fs_event_start()|.
 
 --- Rules sharing a root use one backend watcher. Each event is reported once per root if any
@@ -381,7 +382,7 @@ local function start_watch(name, backend, path, opts, callback)
 
   for _, rule in ipairs(path) do
     table.insert(
-      by_path[vim.fs.normalize(rule.path)],
+      by_path[vim.fs.normalize(rule.path, { plain = opts.plain })],
       { pattern = rule.pattern, events = rule.events }
     )
   end
@@ -481,7 +482,7 @@ local function watch(path, opts, callback)
     end
     local fullpath = path
     if filename and watching_dir then
-      fullpath = vim.fs.normalize(vim.fs.joinpath(fullpath, filename))
+      fullpath = vim.fs.normalize(vim.fs.joinpath(fullpath, filename), { plain = true })
     end
 
     if skip(fullpath, opts) or (opts.matches and not opts.matches(fullpath)) then
