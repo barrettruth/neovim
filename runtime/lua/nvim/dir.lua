@@ -163,7 +163,7 @@ local function reload(buf, provider)
     return
   end
   local restore_view = api.nvim_get_current_buf() == buf and vim.fn.winsaveview() or nil
-  load(buf, api.nvim_buf_get_name(buf), provider, restore_view)
+  load(buf, api.nvim_buf_get_name(buf), provider, restore_view, nil, current_entry(buf))
 end
 
 ---@param buf integer
@@ -209,6 +209,18 @@ local function setup_render_autocmds(buf)
     desc = 'Reload directory listing',
     callback = function()
       M._reload(buf)
+    end,
+  })
+  api.nvim_create_autocmd('FileChangedShell', {
+    group = listing_group,
+    buffer = buf,
+    desc = 'Reload directory listing',
+    callback = function()
+      vim.schedule(function()
+        if api.nvim_buf_is_loaded(buf) then
+          M._reload(buf)
+        end
+      end)
     end,
   })
 end
