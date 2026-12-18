@@ -441,12 +441,14 @@ CTRL-L							*c_CTRL-L*
 		inserted in place of the pattern.  If the result is shorter
 		than the pattern, no completion is done.
 							*/_CTRL-L*
-		When 'incsearch' is set, entering a search pattern for "/" or
-		"?" and the current match is displayed then CTRL-L will add
-		one character from the end of the current match.  If
-		'ignorecase' and 'smartcase' are set and the command line has
-		no uppercase characters, the added character is converted to
-		lowercase.
+		With 'incsearch' set, press CTRL-L to append the character
+		after the current match to the search pattern for "/" or "?".
+		During |:substitute| preview, Nvim uses the first match in
+		the command's range.  For example, if the first line contains
+		"some sober soup", type `:%s/so` and CTRL-L to get `:%s/som`.
+		If 'ignorecase' and 'smartcase' are set and the command line
+		has no uppercase characters, Nvim converts the added character
+		to lowercase.
 
 CTRL-G							*c_CTRL-G* */_CTRL-G*
 		While the "/" or "?" 'incsearch' prompt is active, CTRL-G
