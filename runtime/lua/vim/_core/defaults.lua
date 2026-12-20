@@ -1067,7 +1067,7 @@ do
     -- A TTY is present at startup. Detect synchronously so 'background' is set
     -- before user config runs, and detect 'termguicolors'. This path owns the
     -- startup TTY (including runtime reactivity), so the UIEnter path below is
-    -- not registered for it (avoids double-detection).
+    -- skipped for its initial attach (avoids double-detection).
     if vim.o.ttyfast then
       detect_background(true, tty.chan)
     end
@@ -1097,8 +1097,8 @@ do
   -- above runs, and swapping a TUI between servers should pick up the current
   -- terminal. Only handle TTYs that attach AFTER startup: if a TTY was present
   -- at startup the block above already owns detection (incl. runtime
-  -- reactivity), so registering here too would double-detect.
-  if not tty then
+  -- reactivity), so handling its initial attach here too would double-detect.
+  do
     --- The terminal UI that just attached (per |v:event| `chan`), or nil.
     local function attaching_tty()
       local chan = (vim.v.event or {}).chan
@@ -1113,6 +1113,10 @@ do
     nvim_on('UIEnter', vim.api.nvim_create_augroup('nvim.tty.attach'), {}, function()
       local ui = attaching_tty()
       if not ui then
+        return
+      end
+      if tty and tty.chan == ui.chan then
+        tty = nil
         return
       end
 

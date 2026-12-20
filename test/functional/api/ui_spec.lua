@@ -255,6 +255,28 @@ describe('UI event channels', function()
     eq('…\nVimLeave\nUILeave\nUILeave\n', t.read_file('Xevents.log'))
   end)
 
+  it('detects the background on a new channel after the startup TTY detaches', function()
+    clear { args_rm = { '--headless', '--cmd' } }
+    local tty = { stdout_tty = true }
+    local first = Screen.new(50, 10, tty)
+    t.retry(nil, nil, function()
+      eq(1, eval('v:vim_did_enter'))
+    end)
+    local white, black = '\027]11;rgb:ff/ff/ff', '\027]11;rgb:00/00/00'
+    request('nvim_ui_term_event', 'termresponse', white)
+    eq('light', eval('&background'))
+    first:detach()
+
+    local session = n.connect(api.nvim_get_vvar('servername'))
+    Screen.new(50, 10, tty, session)
+    session:request('nvim_ui_term_event', 'termresponse', black)
+    eq('dark', eval('&background'))
+    request('nvim_ui_term_event', 'termresponse', white)
+    eq('dark', eval('&background'))
+    session:request('nvim_ui_term_event', 'termresponse', white)
+    eq('light', eval('&background'))
+  end)
+
   it('sets chan for TermResponse and filters tty requests', function()
     clear()
     local main_chan = api.nvim_get_chan_info(0).id
